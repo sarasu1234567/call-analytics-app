@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { FileUploader } from './components/FileUploader';
 import { Dashboard } from './components/Dashboard';
 import { CallHistory } from './components/CallHistory';
-import { CallRecord, UploadBatch } from './types';
+import { CallRecord, UploadBatch, Contact } from './types';
 import { GlobalAnalytics, computeAnalytics } from './services/analyticsService';
 import { extractDataFromPdf } from './services/geminiService';
 import { 
@@ -26,6 +26,7 @@ import { motion, AnimatePresence } from 'motion/react';
 export default function App() {
   const [records, setRecords] = useState<CallRecord[]>([]);
   const [batches, setBatches] = useState<UploadBatch[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [activeTab, setActiveTab] = useState<'upload' | 'dashboard' | 'history' | 'customers' | 'call-history'>('upload');
   const [user, setUser] = useState<{ name: string, email: string } | null>(null);
@@ -44,12 +45,14 @@ export default function App() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [recordsRes, batchesRes] = await Promise.all([
+        const [recordsRes, batchesRes, contactsRes] = await Promise.all([
           fetch('/api/records'),
-          fetch('/api/batches')
+          fetch('/api/batches'),
+          fetch('/api/contacts')
         ]);
         if (recordsRes.ok) setRecords(await recordsRes.json());
         if (batchesRes.ok) setBatches(await batchesRes.json());
+        if (contactsRes.ok) setContacts(await contactsRes.json());
       } catch (e) {
         console.error("Failed to fetch data", e);
       }
@@ -71,6 +74,7 @@ export default function App() {
       await fetch('/api/clear', { method: 'POST' });
       setRecords([]);
       setBatches([]);
+      // We don't clear contacts here as they are persistent directory entries
 
       const results = [];
       for (const file of files) {
@@ -95,12 +99,14 @@ export default function App() {
       }
       
       // Refresh data from server
-      const [recordsRes, batchesRes] = await Promise.all([
+      const [recordsRes, batchesRes, contactsRes] = await Promise.all([
         fetch('/api/records'),
-        fetch('/api/batches')
+        fetch('/api/batches'),
+        fetch('/api/contacts')
       ]);
       if (recordsRes.ok) setRecords(await recordsRes.json());
       if (batchesRes.ok) setBatches(await batchesRes.json());
+      if (contactsRes.ok) setContacts(await contactsRes.json());
 
       if (results.length > 0) {
         setActiveTab('dashboard');
@@ -161,6 +167,22 @@ export default function App() {
 
   const login = () => {
     setUser({ name: "Demo User", email: "demo@example.com" });
+  };
+
+  const saveContact = async (contact: Contact) => {
+    try {
+      const response = await fetch('/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(contact)
+      });
+      if (response.ok) {
+        const contactsRes = await fetch('/api/contacts');
+        if (contactsRes.ok) setContacts(await contactsRes.json());
+      }
+    } catch (e) {
+      console.error("Failed to save contact", e);
+    }
   };
 
   const logout = () => {
@@ -364,6 +386,8 @@ export default function App() {
                 setDateRange={setDateRange}
                 callTypeFilter={callTypeFilter}
                 setCallTypeFilter={setCallTypeFilter}
+                contacts={contacts}
+                onSaveContact={saveContact}
               />
             </motion.div>
           ) : activeTab === 'call-history' ? (
@@ -373,7 +397,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -20 }}
             >
-              <CallHistory records={filteredRecords} />
+              <CallHistory records={filteredRecords} contacts={contacts} />
             </motion.div>
           ) : activeTab === 'customers' ? (
             <motion.div
@@ -408,6 +432,8 @@ export default function App() {
                 setDateRange={setDateRange}
                 callTypeFilter={callTypeFilter}
                 setCallTypeFilter={setCallTypeFilter}
+                contacts={contacts}
+                onSaveContact={saveContact}
               />
             </motion.div>
           ) : (

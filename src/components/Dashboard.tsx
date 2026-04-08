@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   LineChart, Line, PieChart, Pie, Cell, Legend 
 } from 'recharts';
-import { CallRecord } from '@/src/types';
+import { CallRecord, Contact } from '@/src/types';
 import { computeAnalytics, GlobalAnalytics, SalesmanMetrics, CustomerMetrics } from '@/src/services/analyticsService';
 import { formatDuration, downloadCSV, cn } from '@/src/lib/utils';
 import { 
@@ -22,7 +22,15 @@ import {
   Calendar,
   Zap,
   User,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Tag,
+  Edit2,
+  Save,
+  Plus,
+  X as CloseIcon,
+  Hash,
+  Repeat,
+  Search
 } from 'lucide-react';
 
 interface DashboardProps {
@@ -37,6 +45,8 @@ interface DashboardProps {
   setDateRange: (v: { start: string, end: string }) => void;
   callTypeFilter: string;
   setCallTypeFilter: (v: string) => void;
+  contacts: Contact[];
+  onSaveContact: (contact: Contact) => void;
 }
 
 const COLORS = ['#f97316', '#0ea5e9', '#10b981', '#8b5cf6', '#ec4899', '#f59e0b'];
@@ -52,36 +62,121 @@ export const Dashboard: React.FC<DashboardProps> = ({
   dateRange,
   setDateRange,
   callTypeFilter,
-  setCallTypeFilter
+  setCallTypeFilter,
+  contacts,
+  onSaveContact
 }) => {
   const [comparisonSalesmen, setComparisonSalesmen] = React.useState<string[]>([]);
+  const [editingContact, setEditingContact] = React.useState<Contact | null>(null);
+  const [newTag, setNewTag] = React.useState('');
+  const [salesmanFilter, setSalesmanFilter] = React.useState('');
+  const [dateTimeFilter, setDateTimeFilter] = React.useState('');
+  const [toNumberFilter, setToNumberFilter] = React.useState('');
+  const [durationFilter, setDurationFilter] = React.useState('');
 
   const uniqueCallTypes = useMemo(() => {
     return Array.from(new Set(records.map(r => r.callType))).filter(Boolean);
   }, [records]);
 
+  const getContact = React.useCallback((phoneNumber: string) => {
+    return contacts.find(c => c.phoneNumber === phoneNumber);
+  }, [contacts]);
+
   const filteredRecords = useMemo(() => {
     let result = records;
     if (globalFilter) {
-      result = result.filter(r => 
-        r.accountNumber.toLowerCase().includes(globalFilter.toLowerCase()) ||
-        r.to.toLowerCase().includes(globalFilter.toLowerCase())
-      );
+      const lowerFilter = globalFilter.toLowerCase();
+      result = result.filter(r => {
+        const salesmanContact = contacts.find(c => c.phoneNumber === r.accountNumber);
+        const toContact = contacts.find(c => c.phoneNumber === r.to);
+        
+        return r.accountNumber.toLowerCase().includes(lowerFilter) ||
+               r.to.toLowerCase().includes(lowerFilter) ||
+               (salesmanContact?.name?.toLowerCase().includes(lowerFilter)) ||
+               (salesmanContact?.tags.some(t => t.toLowerCase().includes(lowerFilter))) ||
+               (toContact?.name?.toLowerCase().includes(lowerFilter)) ||
+               (toContact?.tags.some(t => t.toLowerCase().includes(lowerFilter)));
+      });
     }
     if (showAnomaliesOnly) {
       result = result.filter(r => r.isAnomaly);
     }
     if (dateRange.start) {
-      result = result.filter(r => r.date >= dateRange.start);
+      const start = new Date(dateRange.start).getTime();
+      result = result.filter(r => {
+        let d = new Date(r.date).getTime();
+        if (isNaN(d) && r.date.includes('/')) {
+          const parts = r.date.split('/');
+          if (parts.length === 3) {
+            // Try DD/MM/YYYY
+            d = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])).getTime();
+          }
+        }
+        return !isNaN(d) ? d >= start : r.date >= dateRange.start;
+      });
     }
     if (dateRange.end) {
-      result = result.filter(r => r.date <= dateRange.end);
+      const end = new Date(dateRange.end).getTime();
+      // Add one day to end date to include the whole day
+      const endOfDay = end + 24 * 60 * 60 * 1000 - 1;
+      result = result.filter(r => {
+        let d = new Date(r.date).getTime();
+        if (isNaN(d) && r.date.includes('/')) {
+          const parts = r.date.split('/');
+          if (parts.length === 3) {
+            d = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])).getTime();
+          }
+        }
+        return !isNaN(d) ? d <= endOfDay : r.date <= dateRange.end;
+      });
     }
     if (callTypeFilter) {
       result = result.filter(r => r.callType === callTypeFilter);
     }
     return result;
-  }, [records, globalFilter, showAnomaliesOnly, dateRange, callTypeFilter]);
+  }, [records, globalFilter, showAnomaliesOnly, dateRange, callTypeFilter, contacts]);
+
+  const displayedRecentRecords = useMemo(() => {
+    let result = filteredRecords;
+    
+    if (salesmanFilter) {
+      const lowerFilter = salesmanFilter.toLowerCase();
+      result = result.filter(r => {
+        const contact = getContact(r.accountNumber);
+        return r.accountNumber.toLowerCase().includes(lowerFilter) ||
+               (contact?.name?.toLowerCase().includes(lowerFilter)) ||
+               (contact?.tags.some(t => t.toLowerCase().includes(lowerFilter)));
+      });
+    }
+    
+    if (dateTimeFilter) {
+      const lowerFilter = dateTimeFilter.toLowerCase();
+      result = result.filter(r => {
+        const dateTimeStr = `${r.date} ${r.time}`.toLowerCase();
+        return dateTimeStr.includes(lowerFilter);
+      });
+    }
+    
+    if (toNumberFilter) {
+      const lowerFilter = toNumberFilter.toLowerCase();
+      result = result.filter(r => {
+        const contact = getContact(r.to);
+        return r.to.toLowerCase().includes(lowerFilter) ||
+               (contact?.name?.toLowerCase().includes(lowerFilter)) ||
+               (contact?.tags.some(t => t.toLowerCase().includes(lowerFilter)));
+      });
+    }
+    
+    if (durationFilter) {
+      const lowerFilter = durationFilter.toLowerCase();
+      result = result.filter(r => {
+        const durationStr = formatDuration(r.duration).toLowerCase();
+        return durationStr.includes(lowerFilter);
+      });
+    }
+    
+    return result;
+  }, [filteredRecords, salesmanFilter, dateTimeFilter, toNumberFilter, durationFilter, getContact]);
 
   const analytics = useMemo(() => {
     const hasFilters = globalFilter || showAnomaliesOnly || dateRange.start || dateRange.end || callTypeFilter;
@@ -170,13 +265,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
     downloadCSV(filteredRecords, `call_analytics_export_${new Date().toISOString().split('T')[0]}.csv`);
   };
 
+  const handleSaveContact = () => {
+    if (editingContact) {
+      onSaveContact(editingContact);
+      setEditingContact(null);
+      setNewTag('');
+    }
+  };
+
   const filterBar = (
     <div className="flex flex-wrap items-center gap-4 bg-white p-4 rounded-2xl border border-zinc-200 shadow-sm">
       <div className="flex-1 flex items-center gap-4 min-w-[200px]">
         <Users className="w-5 h-5 text-zinc-400" />
         <input 
           type="text" 
-          placeholder={view === 'customers' ? "Search by Customer Number..." : "Filter by Salesman Account..."} 
+          placeholder={view === 'customers' ? "Search by Number, Name, or Tag..." : "Filter by Salesman, Name, or Tag..."} 
           className="flex-1 bg-transparent border-none outline-none text-sm"
           value={globalFilter}
           onChange={(e) => setGlobalFilter(e.target.value)}
@@ -292,46 +395,125 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-zinc-50 border-y border-zinc-100">
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Customer Number</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Score</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Last Contact</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Frequency</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Salesman Phone Number</th>
+                    <th className="px-6 py-4 text-left">
+                      <div className="flex items-center gap-2 mb-1">
+                        <div className="p-1 bg-blue-100 rounded text-blue-600">
+                          <Hash className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-semibold text-zinc-700 uppercase tracking-wider">Customer Number</span>
+                      </div>
+                      <div className="text-[10px] text-zinc-500 font-normal">Unique ID per customer</div>
+                    </th>
+                    <th className="px-6 py-4 text-left">
+                      <div className="flex items-center gap-2 mb-1">
+                        <div className="p-1 bg-green-100 rounded text-green-600">
+                          <Tag className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-semibold text-zinc-700 uppercase tracking-wider">Name / Tags</span>
+                      </div>
+                      <div className="text-[10px] text-zinc-500 font-normal">Customer identity + labels</div>
+                    </th>
+                    <th className="px-6 py-4 text-left">
+                      <div className="flex items-center gap-2 mb-1">
+                        <div className="p-1 bg-orange-100 rounded text-orange-600">
+                          <Calendar className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-semibold text-zinc-700 uppercase tracking-wider">Last Contact</span>
+                      </div>
+                      <div className="text-[10px] text-zinc-500 font-normal">Most recent interaction date</div>
+                    </th>
+                    <th className="px-6 py-4 text-left">
+                      <div className="flex items-center gap-2 mb-1">
+                        <div className="p-1 bg-blue-100 rounded text-blue-600">
+                          <Repeat className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-semibold text-zinc-700 uppercase tracking-wider">Frequency</span>
+                      </div>
+                      <div className="text-[10px] text-zinc-500 font-normal">Contact cadence or count</div>
+                    </th>
+                    <th className="px-6 py-4 text-left">
+                      <div className="flex items-center gap-2 mb-1">
+                        <div className="p-1 bg-purple-100 rounded text-purple-600">
+                          <User className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-semibold text-zinc-700 uppercase tracking-wider">Salesman (No / Name / Tags)</span>
+                      </div>
+                      <div className="text-[10px] text-zinc-500 font-normal">Assigned rep with tags</div>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
                   {analytics.topCustomers
-                    .slice(0, 50).map((customer, i) => (
-                    <tr key={i} className="hover:bg-zinc-50/50 transition-colors">
-                      <td className="px-6 py-4 text-sm font-mono text-zinc-900">{customer.to}</td>
-                      <td className="px-6 py-4 text-sm">
-                        <div className="flex items-center gap-2">
-                          <div className="w-12 h-1.5 bg-zinc-100 rounded-full overflow-hidden">
-                            <div 
-                              className={cn(
-                                "h-full rounded-full",
-                                customer.relationshipScore > 70 ? "bg-emerald-500" : 
-                                customer.relationshipScore > 40 ? "bg-orange-500" : "bg-red-500"
-                              )}
-                              style={{ width: `${customer.relationshipScore}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-medium text-zinc-600">{customer.relationshipScore}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-sm text-zinc-600">{customer.lastContactDate}</td>
-                      <td className="px-6 py-4 text-sm text-zinc-600">{customer.frequencyPerMonth.toFixed(1)}/mo</td>
-                      <td className="px-6 py-4 text-sm text-zinc-600">
-                        <div className="flex flex-wrap gap-1">
-                          {Array.from(customer.salesmen).map(s => (
-                            <span key={s} className="px-2 py-0.5 bg-zinc-100 rounded text-[10px] font-medium text-zinc-600">
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                    .slice(0, 50).map((customer, i) => {
+                      const contact = getContact(customer.to);
+                      return (
+                        <tr key={i} className="hover:bg-zinc-50/50 transition-colors">
+                          <td className="px-6 py-4 text-sm font-mono text-zinc-900">
+                            <div className="flex items-center gap-2">
+                              {customer.to}
+                              <button 
+                                onClick={() => setEditingContact(contact || { phoneNumber: customer.to, tags: [] })}
+                                className="p-1 hover:bg-zinc-100 rounded text-zinc-400 hover:text-zinc-600 transition-colors"
+                              >
+                                <Edit2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 text-sm">
+                            {contact ? (
+                              <div className="space-y-1">
+                                {contact.name && <p className="font-medium text-zinc-900">{contact.name}</p>}
+                                <div className="flex flex-wrap gap-1">
+                                  {contact.tags.map(tag => (
+                                    <span key={tag} className="px-1.5 py-0.5 bg-orange-50 text-orange-600 rounded text-[10px] font-medium border border-orange-100">
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-zinc-400 italic text-xs">No contact info</span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-sm text-zinc-600">{customer.lastContactDate}</td>
+                          <td className="px-6 py-4 text-sm text-zinc-600">{customer.frequencyPerMonth.toFixed(1)}/mo</td>
+                          <td className="px-6 py-4 text-sm text-zinc-600">
+                            <div className="flex flex-col gap-3">
+                              {Array.from(customer.salesmen as Set<string>).map((s: string) => {
+                                const sContact = getContact(s);
+                                return (
+                                  <div key={s} className="flex flex-col gap-1.5">
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono text-xs text-zinc-900">{s}</span>
+                                      <button 
+                                        onClick={() => setEditingContact(sContact || { phoneNumber: s, tags: [] })}
+                                        className="p-1 hover:bg-zinc-100 rounded text-zinc-400 hover:text-zinc-600 transition-colors"
+                                      >
+                                        <Edit2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                    {sContact && (
+                                      <div className="space-y-1">
+                                        {sContact.name && <p className="text-xs font-medium text-zinc-700">{sContact.name}</p>}
+                                        {sContact.tags.length > 0 && (
+                                          <div className="flex flex-wrap gap-1">
+                                            {sContact.tags.map(tag => (
+                                              <span key={tag} className="px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded text-[10px] font-medium border border-blue-100">
+                                                {tag}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
@@ -573,23 +755,80 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Detailed Records Table */}
           <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
-            <div className="p-6 border-b border-zinc-100">
+            <div className="p-6 border-b border-zinc-100 flex items-center justify-between">
               <h3 className="text-lg font-semibold text-zinc-900">Recent Call Records</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-zinc-50 border-y border-zinc-100">
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Salesman</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Date/Time</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">To Number</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Duration</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Type</th>
-                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider text-right">Amount</th>
+                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                      <div className="flex flex-col gap-2">
+                        <span>Salesman</span>
+                        <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded px-2 py-1 focus-within:border-blue-500 transition-colors">
+                          <Search className="w-3 h-3 text-zinc-400" />
+                          <input 
+                            type="text" 
+                            placeholder="Filter..." 
+                            className="bg-transparent border-none outline-none text-[10px] w-full font-normal normal-case"
+                            value={salesmanFilter}
+                            onChange={(e) => setSalesmanFilter(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </th>
+                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                      <div className="flex flex-col gap-2">
+                        <span>Date/Time</span>
+                        <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded px-2 py-1 focus-within:border-blue-500 transition-colors">
+                          <Search className="w-3 h-3 text-zinc-400" />
+                          <input 
+                            type="text" 
+                            placeholder="Filter..." 
+                            className="bg-transparent border-none outline-none text-[10px] w-full font-normal normal-case"
+                            value={dateTimeFilter}
+                            onChange={(e) => setDateTimeFilter(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </th>
+                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                      <div className="flex flex-col gap-2">
+                        <span>To Number</span>
+                        <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded px-2 py-1 focus-within:border-blue-500 transition-colors">
+                          <Search className="w-3 h-3 text-zinc-400" />
+                          <input 
+                            type="text" 
+                            placeholder="Filter..." 
+                            className="bg-transparent border-none outline-none text-[10px] w-full font-normal normal-case"
+                            value={toNumberFilter}
+                            onChange={(e) => setToNumberFilter(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </th>
+                    <th className="px-6 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider align-top">
+                      <div className="flex flex-col gap-2">
+                        <span>Duration</span>
+                        <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded px-2 py-1 focus-within:border-blue-500 transition-colors">
+                          <Search className="w-3 h-3 text-zinc-400" />
+                          <input 
+                            type="text" 
+                            placeholder="Filter..." 
+                            className="bg-transparent border-none outline-none text-[10px] w-full font-normal normal-case"
+                            value={durationFilter}
+                            onChange={(e) => setDurationFilter(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
-                  {filteredRecords.slice(0, 50).map((record, i) => (
+                  {displayedRecentRecords.slice(0, 50).map((record, i) => {
+                    const salesmanContact = getContact(record.accountNumber);
+                    const toContact = getContact(record.to);
+                    return (
                     <tr 
                       key={i} 
                       className={cn(
@@ -597,30 +836,172 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         record.isAnomaly && "bg-red-50/50"
                       )}
                     >
-                      <td className="px-6 py-4 text-sm font-medium text-zinc-900 flex items-center gap-2">
-                        {record.isAnomaly && (
-                          <TooltipWrapper content={record.anomalyReason || 'Anomaly detected'}>
-                            <AlertCircle className="w-4 h-4 text-red-500" />
-                          </TooltipWrapper>
-                        )}
-                        {record.accountNumber}
+                      <td className="px-6 py-4 text-sm font-medium text-zinc-900">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2">
+                            {record.isAnomaly && (
+                              <TooltipWrapper content={record.anomalyReason || 'Anomaly detected'}>
+                                <AlertCircle className="w-4 h-4 text-red-500" />
+                              </TooltipWrapper>
+                            )}
+                            <span className="font-mono">{record.accountNumber}</span>
+                            <button 
+                              onClick={() => setEditingContact(salesmanContact || { phoneNumber: record.accountNumber, tags: [] })}
+                              className="p-1 hover:bg-zinc-100 rounded text-zinc-400 hover:text-zinc-600 transition-colors"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                          {salesmanContact && (
+                            <div className="space-y-1">
+                              {salesmanContact.name && <p className="text-xs font-medium text-zinc-700">{salesmanContact.name}</p>}
+                              {salesmanContact.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {salesmanContact.tags.map(tag => (
+                                    <span key={tag} className="px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded text-[10px] font-medium border border-blue-100">
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4 text-sm text-zinc-600">{record.date} {record.time}</td>
-                      <td className="px-6 py-4 text-sm text-zinc-600 font-mono">{record.to}</td>
-                      <td className="px-6 py-4 text-sm text-zinc-600">{formatDuration(record.duration)}</td>
                       <td className="px-6 py-4 text-sm text-zinc-600">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-zinc-100 text-zinc-800">
-                          {record.callType}
-                        </span>
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono">{record.to}</span>
+                            <button 
+                              onClick={() => setEditingContact(toContact || { phoneNumber: record.to, tags: [] })}
+                              className="p-1 hover:bg-zinc-100 rounded text-zinc-400 hover:text-zinc-600 transition-colors"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                          {toContact && (
+                            <div className="space-y-1">
+                              {toContact.name && <p className="text-xs font-medium text-zinc-700">{toContact.name}</p>}
+                              {toContact.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {toContact.tags.map(tag => (
+                                    <span key={tag} className="px-1.5 py-0.5 bg-orange-50 text-orange-600 rounded text-[10px] font-medium border border-orange-100">
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
-                      <td className="px-6 py-4 text-sm text-zinc-900 text-right font-medium">{record.amount.toFixed(2)} AED</td>
+                      <td className="px-6 py-4 text-sm text-zinc-600">{formatDuration(record.duration)}</td>
                     </tr>
-                  ))}
+                  )})}
                 </tbody>
               </table>
             </div>
           </div>
         </>
+      )}
+
+      {/* Contact Edit Modal */}
+      {editingContact && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-zinc-200 w-full max-w-md overflow-hidden">
+            <div className="p-6 border-b border-zinc-100 flex items-center justify-between">
+              <h3 className="text-lg font-bold text-zinc-900">Manage Contact</h3>
+              <button onClick={() => setEditingContact(null)} className="p-1 hover:bg-zinc-100 rounded-lg transition-colors">
+                <CloseIcon className="w-5 h-5 text-zinc-400" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-1">Phone Number</label>
+                <p className="text-sm font-mono text-zinc-900 bg-zinc-50 p-2 rounded-lg border border-zinc-100">{editingContact.phoneNumber}</p>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-1">Name</label>
+                <input 
+                  type="text" 
+                  className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-orange-500"
+                  placeholder="Enter contact name..."
+                  value={editingContact.name || ''}
+                  onChange={(e) => setEditingContact({ ...editingContact, name: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-1">Tags</label>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {editingContact.tags.map(tag => (
+                    <span key={tag} className="flex items-center gap-1 px-2 py-1 bg-orange-50 text-orange-700 rounded-lg text-xs font-medium border border-orange-100">
+                      {tag}
+                      <button 
+                        onClick={() => setEditingContact({ ...editingContact, tags: editingContact.tags.filter(t => t !== tag) })}
+                        className="hover:text-orange-900"
+                      >
+                        <CloseIcon className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input 
+                    type="text" 
+                    className="flex-1 bg-white border border-zinc-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-orange-500"
+                    placeholder="Add tag..."
+                    value={newTag}
+                    onChange={(e) => setNewTag(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newTag.trim()) {
+                        if (!editingContact.tags.includes(newTag.trim())) {
+                          setEditingContact({ ...editingContact, tags: [...editingContact.tags, newTag.trim()] });
+                        }
+                        setNewTag('');
+                      }
+                    }}
+                  />
+                  <button 
+                    onClick={() => {
+                      if (newTag.trim() && !editingContact.tags.includes(newTag.trim())) {
+                        setEditingContact({ ...editingContact, tags: [...editingContact.tags, newTag.trim()] });
+                        setNewTag('');
+                      }
+                    }}
+                    className="p-2 bg-zinc-100 text-zinc-600 rounded-lg hover:bg-zinc-200"
+                  >
+                    <Plus className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-1">Notes</label>
+                <textarea 
+                  className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-orange-500 h-24 resize-none"
+                  placeholder="Add notes about this contact..."
+                  value={editingContact.notes || ''}
+                  onChange={(e) => setEditingContact({ ...editingContact, notes: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="p-4 bg-zinc-50 border-t border-zinc-100 flex justify-end gap-3">
+              <button 
+                onClick={() => setEditingContact(null)}
+                className="px-4 py-2 text-sm font-medium text-zinc-600 hover:text-zinc-900"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={handleSaveContact}
+                className="flex items-center gap-2 px-6 py-2 bg-orange-600 text-white rounded-lg text-sm font-medium hover:bg-orange-700 transition-colors shadow-sm"
+              >
+                <Save className="w-4 h-4" />
+                Save Contact
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -48,6 +48,14 @@ async function initDb() {
       anomalyReason TEXT,
       FOREIGN KEY(batchId) REFERENCES batches(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS contacts (
+      phoneNumber TEXT PRIMARY KEY,
+      name TEXT,
+      tags TEXT,
+      notes TEXT,
+      lastUpdated INTEGER
+    );
   `);
 }
 
@@ -62,6 +70,31 @@ async function startServer() {
   // API Endpoints
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
+  });
+
+  app.get("/api/contacts", async (req, res) => {
+    const contacts = await db.all("SELECT * FROM contacts");
+    res.json(contacts.map((c: any) => ({
+      ...c,
+      tags: c.tags ? JSON.parse(c.tags) : []
+    })));
+  });
+
+  app.post("/api/contacts", async (req, res) => {
+    const { phoneNumber, name, tags, notes } = req.body;
+    if (!phoneNumber) return res.status(400).json({ error: "Phone number required" });
+    
+    const tagsJson = JSON.stringify(tags || []);
+    await db.run(
+      "INSERT INTO contacts (phoneNumber, name, tags, notes, lastUpdated) VALUES (?, ?, ?, ?, ?) ON CONFLICT(phoneNumber) DO UPDATE SET name=excluded.name, tags=excluded.tags, notes=excluded.notes, lastUpdated=excluded.lastUpdated",
+      [phoneNumber, name, tagsJson, notes, Date.now()]
+    );
+    res.json({ success: true });
+  });
+
+  app.delete("/api/contacts/:phoneNumber", async (req, res) => {
+    await db.run("DELETE FROM contacts WHERE phoneNumber = ?", req.params.phoneNumber);
+    res.json({ success: true });
   });
 
   app.get("/api/analytics", async (req, res) => {

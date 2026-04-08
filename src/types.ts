@@ -20,3 +20,11 @@ export interface UploadBatch {
   accountNumber: string;
   billingPeriod: string;
 }
+
+export interface Contact {
+  phoneNumber: string;
+  name?: string;
+  tags: string[];
+  notes?: string;
+  lastUpdated?: number;
+}

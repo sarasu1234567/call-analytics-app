@@ -1,15 +1,20 @@
 import React, { useState, useMemo } from 'react';
-import { CallRecord } from '../types';
+import { CallRecord, Contact } from '../types';
 import { formatDuration } from '../lib/utils';
-import { Phone, Search, ArrowDownLeft, ArrowUpRight, XCircle, Clock } from 'lucide-react';
+import { Phone, Search, ArrowDownLeft, ArrowUpRight, XCircle, Clock, Tag, User } from 'lucide-react';
 
 interface CallHistoryProps {
   records: CallRecord[];
+  contacts: Contact[];
 }
 
-export const CallHistory: React.FC<CallHistoryProps> = ({ records }) => {
+export const CallHistory: React.FC<CallHistoryProps> = ({ records, contacts }) => {
   const [filter, setFilter] = useState<'All' | 'Incoming' | 'Outgoing' | 'Missed'>('All');
   const [search, setSearch] = useState('');
+
+  const getContact = (phoneNumber: string) => {
+    return contacts.find(c => c.phoneNumber === phoneNumber);
+  };
 
   const filteredRecords = useMemo(() => {
     return records.filter(r => {
@@ -70,29 +75,42 @@ export const CallHistory: React.FC<CallHistoryProps> = ({ records }) => {
         </div>
 
         <div className="space-y-4">
-          {filteredRecords.map((r, i) => (
-            <div key={i} className="flex items-center justify-between p-4 bg-white border border-zinc-100 rounded-xl hover:bg-zinc-50 transition-colors">
-              <div className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center">
-                  {getStatusIcon(r.callType)}
+          {filteredRecords.map((r, i) => {
+            const contact = getContact(r.to);
+            return (
+              <div key={i} className="flex items-center justify-between p-4 bg-white border border-zinc-100 rounded-xl hover:bg-zinc-50 transition-colors">
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center">
+                    {getStatusIcon(r.callType)}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="font-bold text-zinc-900">{contact?.name || r.to}</p>
+                      {contact?.name && <p className="text-xs text-zinc-400 font-mono">{r.to}</p>}
+                    </div>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      <p className="text-xs text-zinc-500 mr-2">{r.accountNumber}</p>
+                      {contact?.tags.map(tag => (
+                        <span key={tag} className="px-1.5 py-0.5 bg-orange-50 text-orange-600 rounded text-[10px] font-medium border border-orange-100">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-bold text-zinc-900">{r.to}</p>
-                  <p className="text-xs text-zinc-500">{r.accountNumber}</p>
+                <div className="flex items-center gap-6">
+                  <div className="flex items-center gap-2 text-zinc-500">
+                    <Clock className="w-4 h-4" />
+                    <span className="text-sm font-medium">{formatDuration(r.duration)}</span>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-bold text-zinc-900">{r.time}</p>
+                    <p className="text-xs text-zinc-500">{r.date}</p>
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center gap-6">
-                <div className="flex items-center gap-2 text-zinc-500">
-                  <Clock className="w-4 h-4" />
-                  <span className="text-sm font-medium">{formatDuration(r.duration)}</span>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-bold text-zinc-900">{r.time}</p>
-                  <p className="text-xs text-zinc-500">{r.date}</p>
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
