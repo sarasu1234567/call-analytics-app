@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import { CallRecord, Contact } from '@/src/types';
 import { computeAnalytics, GlobalAnalytics, SalesmanMetrics, CustomerMetrics } from '@/src/services/analyticsService';
-import { formatDuration, downloadCSV, cn } from '@/src/lib/utils';
+import { formatDuration, downloadCSV, cn, parseDate } from '@/src/lib/utils';
 import { 
   Phone, 
   Clock, 
@@ -101,40 +101,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
     if (showAnomaliesOnly) {
       result = result.filter(r => r.isAnomaly);
     }
+    if (callTypeFilter) {
+      result = result.filter(r => r.callType === callTypeFilter);
+    }
     if (dateRange.start) {
-      const start = new Date(dateRange.start).getTime();
+      const start = parseDate(dateRange.start);
       result = result.filter(r => {
-        let d = new Date(r.date).getTime();
-        if (isNaN(d) && r.date.includes('/')) {
-          const parts = r.date.split('/');
-          if (parts.length === 3) {
-            // Try DD/MM/YYYY
-            d = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])).getTime();
-          }
-        }
+        const d = parseDate(r.date);
         return !isNaN(d) ? d >= start : r.date >= dateRange.start;
       });
     }
     if (dateRange.end) {
-      const end = new Date(dateRange.end).getTime();
-      // Add one day to end date to include the whole day
+      const end = parseDate(dateRange.end);
       const endOfDay = end + 24 * 60 * 60 * 1000 - 1;
       result = result.filter(r => {
-        let d = new Date(r.date).getTime();
-        if (isNaN(d) && r.date.includes('/')) {
-          const parts = r.date.split('/');
-          if (parts.length === 3) {
-            d = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])).getTime();
-          }
-        }
+        const d = parseDate(r.date);
         return !isNaN(d) ? d <= endOfDay : r.date <= dateRange.end;
       });
     }
-    if (callTypeFilter) {
-      result = result.filter(r => r.callType === callTypeFilter);
-    }
     return result;
-  }, [records, globalFilter, showAnomaliesOnly, dateRange, callTypeFilter, contacts]);
+  }, [records, globalFilter, showAnomaliesOnly, callTypeFilter, dateRange, contacts]);
 
   const displayedRecentRecords = useMemo(() => {
     let result = filteredRecords;
@@ -179,10 +165,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, [filteredRecords, salesmanFilter, dateTimeFilter, toNumberFilter, durationFilter, getContact]);
 
   const analytics = useMemo(() => {
-    const hasFilters = globalFilter || showAnomaliesOnly || dateRange.start || dateRange.end || callTypeFilter;
+    const hasFilters = globalFilter || showAnomaliesOnly || callTypeFilter || dateRange.start || dateRange.end;
     if (backendAnalytics && !hasFilters) return backendAnalytics;
     return computeAnalytics(filteredRecords);
-  }, [filteredRecords, backendAnalytics, globalFilter, showAnomaliesOnly, dateRange, callTypeFilter]);
+  }, [filteredRecords, backendAnalytics, globalFilter, showAnomaliesOnly, callTypeFilter, dateRange]);
 
   const salesmanMetrics = useMemo(() => {
     if (!globalFilter || view === 'customers') return null;
@@ -244,26 +230,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
       anomaliesCount,
       salesmanChart: Object.values(salesmanData).sort((a: any, b: any) => b.calls - a.calls),
       callTypeChart: Object.values(callTypeData),
-      trendChart: Object.values(trendData).sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime())
+      trendChart: Object.values(trendData).sort((a: any, b: any) => parseDate(a.date) - parseDate(b.date))
     };
   }, [filteredRecords]);
 
   const comparisonData = useMemo(() => {
     if (comparisonSalesmen.length === 0) return [];
     
-    const dates = Array.from(new Set(records.map(r => r.date))).sort();
+    const dates = Array.from(new Set(filteredRecords.map(r => r.date))).sort((a: string, b: string) => parseDate(a) - parseDate(b));
     return dates.map(date => {
       const entry: any = { date };
       comparisonSalesmen.forEach(s => {
-        entry[s] = records.filter(r => r.date === date && r.accountNumber === s).length;
+        entry[s] = filteredRecords.filter(r => r.date === date && r.accountNumber === s).length;
       });
       return entry;
     });
-  }, [records, comparisonSalesmen]);
+  }, [filteredRecords, comparisonSalesmen]);
 
   const handleExport = () => {
     downloadCSV(filteredRecords, `call_analytics_export_${new Date().toISOString().split('T')[0]}.csv`);
   };
+
+  const editingContactAnalytics = useMemo(() => {
+    if (!editingContact?.phoneNumber) return null;
+    return analytics.topCustomers.find(c => c.to === editingContact.phoneNumber);
+  }, [editingContact?.phoneNumber, analytics.topCustomers]);
 
   const handleSaveContact = () => {
     if (editingContact) {
@@ -615,15 +606,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
 
           {/* Stats Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <StatCard icon={<PhoneCall className="text-orange-600" />} label="Total Calls" value={stats.totalCalls} />
             <StatCard icon={<Clock className="text-blue-600" />} label="Total Duration" value={stats.totalDuration} />
-            <StatCard icon={<DollarSign className="text-emerald-600" />} label="Total Cost (AED)" value={stats.totalAmount} />
-            <StatCard 
-              icon={<AlertCircle className={cn("w-6 h-6", stats.anomaliesCount > 0 ? "text-red-500" : "text-zinc-400")} />} 
-              label="Anomalies" 
-              value={stats.anomaliesCount} 
-            />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -919,7 +904,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div className="p-6 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-1">Phone Number</label>
-                <p className="text-sm font-mono text-zinc-900 bg-zinc-50 p-2 rounded-lg border border-zinc-100">{editingContact.phoneNumber}</p>
+                <input 
+                  type="text"
+                  className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-orange-500 font-mono"
+                  placeholder="Enter phone number..."
+                  value={editingContact.phoneNumber}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const existing = contacts.find(c => c.phoneNumber === val);
+                    if (existing) {
+                      setEditingContact(existing);
+                    } else {
+                      setEditingContact({ ...editingContact, phoneNumber: val });
+                    }
+                  }}
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-1">Name</label>
@@ -928,7 +927,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-orange-500"
                   placeholder="Enter contact name..."
                   value={editingContact.name || ''}
-                  onChange={(e) => setEditingContact({ ...editingContact, name: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const existing = contacts.find(c => c.name?.toLowerCase() === val.toLowerCase());
+                    if (existing && !editingContact.phoneNumber) {
+                      setEditingContact(existing);
+                    } else {
+                      setEditingContact({ ...editingContact, name: val });
+                    }
+                  }}
                 />
               </div>
               <div>
@@ -984,6 +991,36 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   onChange={(e) => setEditingContact({ ...editingContact, notes: e.target.value })}
                 />
               </div>
+              
+              {editingContactAnalytics && (
+                <div className="mt-6 pt-6 border-t border-zinc-100">
+                  <h4 className="text-sm font-semibold text-zinc-900 mb-3">Interaction History & Engagement</h4>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="bg-zinc-50 p-3 rounded-lg border border-zinc-100">
+                      <p className="text-xs text-zinc-500 mb-1">Total Calls</p>
+                      <p className="text-lg font-bold text-zinc-900">{editingContactAnalytics.calls}</p>
+                    </div>
+                    <div className="bg-zinc-50 p-3 rounded-lg border border-zinc-100">
+                      <p className="text-xs text-zinc-500 mb-1">Total Duration</p>
+                      <p className="text-lg font-bold text-zinc-900">{formatDuration(editingContactAnalytics.duration)}</p>
+                    </div>
+                    <div className="bg-zinc-50 p-3 rounded-lg border border-zinc-100">
+                      <p className="text-xs text-zinc-500 mb-1">Frequency</p>
+                      <p className="text-lg font-bold text-zinc-900">{editingContactAnalytics.frequencyPerMonth.toFixed(1)}/mo</p>
+                    </div>
+                    <div className="bg-zinc-50 p-3 rounded-lg border border-zinc-100">
+                      <p className="text-xs text-zinc-500 mb-1">Last Contact</p>
+                      <p className="text-sm font-medium text-zinc-900">{editingContactAnalytics.lastContactDate}</p>
+                    </div>
+                  </div>
+                  {editingContactAnalytics.isHighEngagement && (
+                    <div className="mt-3 flex items-center gap-2 text-orange-600 bg-orange-50 px-3 py-2 rounded-lg border border-orange-100">
+                      <Zap className="w-4 h-4" />
+                      <span className="text-sm font-medium">High Engagement Customer</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <div className="p-4 bg-zinc-50 border-t border-zinc-100 flex justify-end gap-3">
               <button 

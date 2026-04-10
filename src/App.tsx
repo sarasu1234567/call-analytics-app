@@ -9,8 +9,6 @@ import {
   Phone, 
   BarChart3, 
   LayoutDashboard, 
-  Settings, 
-  LogOut, 
   ChevronRight, 
   Trash2, 
   User, 
@@ -36,10 +34,13 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Global Filter State
-  const [globalFilter, setGlobalFilter] = useState('');
+  const [dashboardFilter, setDashboardFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
   const [showAnomaliesOnly, setShowAnomaliesOnly] = useState(false);
-  const [dateRange, setDateRange] = useState({ start: '', end: '' });
-  const [callTypeFilter, setCallTypeFilter] = useState('');
+  const [dashboardDateRange, setDashboardDateRange] = useState({ start: '', end: '' });
+  const [customerDateRange, setCustomerDateRange] = useState({ start: '', end: '' });
+  const [dashboardCallType, setDashboardCallType] = useState('');
+  const [customerCallType, setCustomerCallType] = useState('');
 
   // Load data from API on mount
   useEffect(() => {
@@ -60,9 +61,13 @@ export default function App() {
     fetchData();
   }, []);
 
-  const filteredRecords = selectedBatchId 
-    ? records.filter(r => (r as any).batchId === selectedBatchId)
-    : records;
+  const filteredRecords = useMemo(() => {
+    let result = selectedBatchId 
+      ? records.filter(r => (r as any).batchId === selectedBatchId)
+      : records;
+
+    return result;
+  }, [records, selectedBatchId]);
 
   const analytics = useMemo(() => computeAnalytics(filteredRecords), [filteredRecords]);
 
@@ -266,15 +271,6 @@ export default function App() {
             disabled={records.length === 0}
           />
         </nav>
-
-        <div className="p-4 border-t border-zinc-100 space-y-2">
-          <div className="px-4 py-2 mb-2">
-            <p className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Account</p>
-            <p className="text-sm font-medium text-zinc-900 truncate">{user.email}</p>
-          </div>
-          <NavItem icon={<Settings className="w-5 h-5" />} label="Settings" />
-          <NavItem icon={<LogOut className="w-5 h-5" />} label="Logout" onClick={logout} />
-        </div>
       </aside>
 
       {/* Main Content */}
@@ -305,15 +301,6 @@ export default function App() {
           </div>
           
           <div className="flex items-center gap-3">
-            {records.length > 0 && (
-              <button 
-                onClick={clearData}
-                className="flex items-center gap-2 px-4 py-2 text-zinc-400 hover:text-red-500 transition-colors text-sm font-medium"
-              >
-                <Trash2 className="w-4 h-4" />
-                Clear Data
-              </button>
-            )}
             {records.length > 0 && activeTab === 'upload' && (
               <button 
                 onClick={() => setActiveTab('dashboard')}
@@ -366,6 +353,14 @@ export default function App() {
                     <Clock className="w-4 h-4" />
                     Viewing Report: {batches.find(b => b.id === selectedBatchId)?.fileName}
                     <button 
+                      onClick={() => deleteBatch(selectedBatchId)}
+                      className="ml-2 hover:text-red-600 transition-colors flex items-center gap-1"
+                      title="Clear this report's data"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Clear Data
+                    </button>
+                    <button 
                       onClick={() => setSelectedBatchId(null)}
                       className="ml-2 hover:text-orange-900 transition-colors"
                     >
@@ -378,14 +373,14 @@ export default function App() {
                 records={filteredRecords} 
                 analytics={analytics} 
                 view="analytics" 
-                globalFilter={globalFilter}
-                setGlobalFilter={setGlobalFilter}
+                globalFilter={dashboardFilter}
+                setGlobalFilter={setDashboardFilter}
                 showAnomaliesOnly={showAnomaliesOnly}
                 setShowAnomaliesOnly={setShowAnomaliesOnly}
-                dateRange={dateRange}
-                setDateRange={setDateRange}
-                callTypeFilter={callTypeFilter}
-                setCallTypeFilter={setCallTypeFilter}
+                dateRange={dashboardDateRange}
+                setDateRange={setDashboardDateRange}
+                callTypeFilter={dashboardCallType}
+                setCallTypeFilter={setDashboardCallType}
                 contacts={contacts}
                 onSaveContact={saveContact}
               />
@@ -412,6 +407,14 @@ export default function App() {
                     <Clock className="w-4 h-4" />
                     Viewing Report: {batches.find(b => b.id === selectedBatchId)?.fileName}
                     <button 
+                      onClick={() => deleteBatch(selectedBatchId)}
+                      className="ml-2 hover:text-red-600 transition-colors flex items-center gap-1"
+                      title="Clear this report's data"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Clear Data
+                    </button>
+                    <button 
                       onClick={() => setSelectedBatchId(null)}
                       className="ml-2 hover:text-orange-900 transition-colors"
                     >
@@ -424,14 +427,14 @@ export default function App() {
                 records={filteredRecords} 
                 analytics={analytics} 
                 view="customers" 
-                globalFilter={globalFilter}
-                setGlobalFilter={setGlobalFilter}
+                globalFilter={customerFilter}
+                setGlobalFilter={setCustomerFilter}
                 showAnomaliesOnly={showAnomaliesOnly}
                 setShowAnomaliesOnly={setShowAnomaliesOnly}
-                dateRange={dateRange}
-                setDateRange={setDateRange}
-                callTypeFilter={callTypeFilter}
-                setCallTypeFilter={setCallTypeFilter}
+                dateRange={customerDateRange}
+                setDateRange={setCustomerDateRange}
+                callTypeFilter={customerCallType}
+                setCallTypeFilter={setCustomerCallType}
                 contacts={contacts}
                 onSaveContact={saveContact}
               />
@@ -444,6 +447,16 @@ export default function App() {
               exit={{ opacity: 0, x: -20 }}
               className="space-y-6"
             >
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-zinc-900">Upload History</h2>
+                <button 
+                  onClick={clearData}
+                  className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 rounded-lg text-sm font-medium hover:bg-red-100 transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Clear All Data
+                </button>
+              </div>
               <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
                 <table className="w-full text-left border-collapse">
                   <thead>

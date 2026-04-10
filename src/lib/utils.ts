@@ -5,6 +5,26 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export function parseDate(dateStr: string): number {
+  if (!dateStr) return NaN;
+  
+  // Try DD/MM/YYYY or DD-MM-YYYY
+  if (dateStr.includes('/') || dateStr.includes('-')) {
+    const separator = dateStr.includes('/') ? '/' : '-';
+    const parts = dateStr.split(separator);
+    if (parts.length === 3) {
+      // Check if it's YYYY-MM-DD
+      if (parts[0].length === 4) {
+        return new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2])).getTime();
+      }
+      // Otherwise assume DD/MM/YYYY
+      return new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])).getTime();
+    }
+  }
+  
+  return new Date(dateStr).getTime();
+}
+
 export function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);

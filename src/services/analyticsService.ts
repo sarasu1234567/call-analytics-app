@@ -1,4 +1,5 @@
 import { CallRecord } from '../types';
+import { parseDate } from '../lib/utils';
 
 export interface SalesmanMetrics {
   accountNumber: string;
@@ -183,7 +184,7 @@ export function computeAnalytics(records: CallRecord[]): GlobalAnalytics {
   // Daily Trend
   const dailyTrend = Object.entries(dailyTrendMap)
     .map(([date, data]) => ({ date, ...data }))
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => parseDate(a.date) - parseDate(b.date));
 
   return {
     topSalesmen: finalizedSalesmen.sort((a, b) => b.totalCalls - a.totalCalls),
